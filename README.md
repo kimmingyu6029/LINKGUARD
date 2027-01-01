@@ -1,94 +1,119 @@
-# LinkGuard AI UI
+# LinkGuard
 
-피싱 링크 분석 서비스의 UI 프로토타입입니다. URL 구조 기반 휴리스틱 분석과 서버 기반 VirusTotal/OpenPhish 평판 조회를 함께 사용해 악성 링크 가능성을 판단합니다.
+피싱·악성 링크를 클릭하기 전에 검사하는 웹 보안 서비스입니다.
 
-## 실행
+의심스러운 URL을 입력하면 외부 평판 데이터베이스 대조, URL 구조 휴리스틱 분석, AI 위험 판단, 커뮤니티 신고 신호를 종합해 **안전·주의·위험** 판정과 위험 점수, 판단 근거, 권장 행동을 제시합니다. 단순히 위험 여부만 알려주는 것이 아니라, 왜 위험한지를 근거로 보여줘 사용자가 스스로 판단할 수 있게 설계했습니다.
+
+> 대학 코딩 동아리 Plaf 데모에서 완성도상을 수상한 1인 개발 프로젝트입니다.
+
+## 주요 기능
+
+- **URL 위험도 분석** — 위험 점수, 판정, 근거 목록, 권장 행동을 한 화면에 제시
+- **외부 평판 조회** — VirusTotal, Google Safe Browsing, OpenPhish 피드와 대조
+- **브랜드 사칭 탐지** — 네이버·카카오·쿠팡·은행·정부기관 등 공식 도메인과 비교해 사칭 여부 판별
+- **리디렉션 추적** — 단축 URL과 외부 리디렉션 파라미터의 최종 목적지 확인
+- **사이트 미리보기** — Playwright로 대상 페이지를 격리 캡처해 직접 접속하지 않고 화면 확인
+- **커뮤니티 신고** — 악성 링크 신고를 접수하고, 관리자 확인을 거친 신고를 판정에 반영
+- **분석 기록·보안 교육** — 과거 분석 결과 조회와 피싱 예방 교육 콘텐츠 제공
+- **회원·요금제** — 로그인, 분석 크레딧, 지갑, 구독 플랜 관리
+
+## 판정 방식
+
+여러 신호를 단계적으로 합성해 최종 판정을 만듭니다.
+
+1. **평판 데이터베이스 대조** — VirusTotal 엔진 탐지 결과, Google Safe Browsing 위협 일치, OpenPhish 피싱 피드 일치 여부
+2. **URL 구조 휴리스틱 분석** — 브랜드 사칭, 단축 URL, 의심 TLD, IP 주소 직접 사용, 퓨니코드 위장, `@` 문자 위장, HTTPS 미사용, 위험 파일 확장자, 피싱 키워드 등을 항목별 가중치로 점수화
+3. **AI 위험 판단** — 수집한 근거를 바탕으로 위험도를 종합 설명
+4. **커뮤니티 신고 신호** — 미확인 신고는 낮은 가중치로, 관리자 확인 신고는 강하게 반영
+
+평판 DB에 없다고 안전한 것은 아니므로, 평판 조회 결과와 로컬 휴리스틱 분석을 함께 사용합니다.
+
+## 기술 스택
+
+| 영역 | 기술 |
+| --- | --- |
+| 프론트엔드 | React 19, React Router, Vite |
+| 백엔드 | Node.js, Cloudflare Pages Functions |
+| 데이터베이스 | Cloudflare D1 (마이그레이션으로 스키마 관리) |
+| 스크린샷 | Playwright 전용 캡처 서비스, Cloudflare R2/S3 호환 저장소 |
+| 배포 | Render (Docker), Cloudflare Pages |
+| 테스트 | Node 내장 테스트 러너 |
+
+## 아키텍처
+
+```text
+사용자 브라우저
+  └─ React 앱 (src/)
+       └─ 분석 API (/api/analyze-url)
+            ├─ 평판 조회: VirusTotal · Google Safe Browsing · OpenPhish
+            ├─ URL 휴리스틱 분석 (src/lib/linkRiskAnalyzer.js)
+            ├─ AI 위험 판단
+            ├─ 커뮤니티 신고 조회 (D1)
+            └─ 스크린샷 캡처 서비스 (Playwright, 별도 컨테이너)
+                 └─ R2/S3 호환 저장소에 PNG 저장
+```
+
+스크린샷 캡처는 악성 페이지에 직접 접속하는 위험한 작업이므로, 메인 앱과 분리된 전용 서비스에서 토큰 인증을 거쳐 수행합니다.
+
+## 보안 설계
+
+- **SSRF 방지** — 내부 주소와 로컬호스트로의 접근을 차단해, 분석 대상 URL이 서버 내부망을 찌르지 못하게 함
+- **비밀값 분리** — API 키와 토큰은 코드에 넣지 않고 환경변수로 주입 (`.env.example` 참고)
+- **캡처 서비스 격리** — Playwright 캡처를 별도 컨테이너로 분리하고 서비스 간 토큰 인증 적용
+- **개인정보 보호** — VirusTotal 제출은 기본 비활성화. 개인정보가 포함된 URL이 외부로 전송되지 않도록 설정으로 제어
+
+## 실행 방법
 
 ```powershell
 npm.cmd install
 npm.cmd run dev
 ```
 
-개발 서버는 기본적으로 `http://127.0.0.1:5173/`에서 실행됩니다. 서버는 같은 포트에서 `/api/analyze-url`도 제공합니다. 이미 5173 포트가 사용 중이면 5174처럼 다음 빈 포트를 자동으로 사용합니다.
+개발 서버는 기본적으로 `http://127.0.0.1:5173/`에서 실행되며, 같은 포트에서 `/api/analyze-url`도 제공합니다. 5173 포트가 사용 중이면 다음 빈 포트를 자동으로 사용합니다.
 
-## Render Docker 배포
-
-이 프로젝트는 Playwright 기반 스크린샷 캡처를 사용하므로 Render에서는 메인 웹앱과 스크린샷 캡처 서비스를 별도 컨테이너로 배포합니다. `Dockerfile`은 React 앱과 일반 API를 실행하고, `Dockerfile.screenshot`은 Playwright 브라우저 캡처 전용 private service를 실행합니다.
-
-1. GitHub/GitLab 저장소에 이 프로젝트를 push합니다.
-2. Render Dashboard에서 **New > Blueprint**를 선택하고 저장소의 `render.yaml`을 연결합니다.
-3. 생성 화면에서 `sync: false`로 표시되는 비밀 환경변수를 입력합니다.
-   - `OPENAI_API_KEY`
-   - `VIRUSTOTAL_API_KEY`
-   - `GOOGLE_SAFE_BROWSING_API_KEY`
-   - `GEMINI_API_KEY`
-   - `SCREENSHOT_SERVICE_TOKEN`은 `linkguard-ai`, `linkguard-screenshot` 두 서비스에 같은 값으로 입력합니다.
-   - `SCREENSHOT_BUCKET`, `SCREENSHOT_ENDPOINT`, `SCREENSHOT_ACCESS_KEY_ID`, `SCREENSHOT_SECRET_ACCESS_KEY`는 `linkguard-screenshot` 서비스에 입력합니다.
-4. 서비스가 배포되면 Render가 제공하는 `https://<service>.onrender.com` 주소로 접속합니다.
-
-Render Web Service는 `0.0.0.0:$PORT`에 바인딩해야 하므로 운영 환경에서는 메인 앱이 `PORT=10000`, 캡처 서비스가 `PORT=10001`을 사용합니다. 메인 앱은 `SCREENSHOT_SERVICE_URL=http://linkguard-screenshot:10001`로 private service를 호출합니다.
-
-로컬에서 분리 구조를 확인하려면 터미널을 두 개 띄웁니다.
+평판 DB는 기본값으로 OpenPhish 공개 피드를 사용합니다. 환경변수를 설정하면 VirusTotal과 Google Safe Browsing 조회가 추가됩니다.
 
 ```powershell
-$env:PORT="10001"
-$env:SCREENSHOT_SERVICE_TOKEN="dev-token"
-node screenshot-server.mjs
-```
-
-```powershell
-$env:PORT="5173"
-$env:SCREENSHOT_SERVICE_URL="http://127.0.0.1:10001"
-$env:SCREENSHOT_SERVICE_TOKEN="dev-token"
-node server.mjs --dev
-```
-
-### 스크린샷 R2/S3 저장
-
-운영에서는 컨테이너 로컬 디스크가 재배포나 재시작 때 사라질 수 있으므로 스크린샷을 Cloudflare R2 또는 AWS S3에 저장합니다. `SCREENSHOT_STORAGE_DRIVER=s3`를 설정하면 캡처 PNG를 S3 호환 버킷에 업로드하고, 분석 결과의 `screenshotUrl`에는 공개 URL 또는 presigned URL을 반환합니다.
-
-Cloudflare R2 예시:
-
-```powershell
-SCREENSHOT_STORAGE_DRIVER=s3
-SCREENSHOT_BUCKET=linkguard-screenshots
-SCREENSHOT_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com
-SCREENSHOT_REGION=auto
-SCREENSHOT_ACCESS_KEY_ID=<r2-access-key-id>
-SCREENSHOT_SECRET_ACCESS_KEY=<r2-secret-access-key>
-SCREENSHOT_KEY_PREFIX=screenshots
-SCREENSHOT_PUBLIC_BASE_URL=https://screenshots.example.com
-```
-
-`SCREENSHOT_PUBLIC_BASE_URL`이 있으면 `https://screenshots.example.com/screenshots/<file>.png` 같은 공개 객체 URL을 사용합니다. 이 값을 비워두면 서버가 24시간짜리 presigned URL을 만들어 반환합니다. 프론트엔드에서 이미지가 오래 열려 있어야 한다면 공개 R2 custom domain을 쓰는 쪽이 더 안정적입니다.
-
-## 평판 DB 설정
-
-기본값으로 `https://openphish.com/feed.txt` 공개 피드를 사용합니다. VirusTotal API 키를 추가하면 VirusTotal URL 리포트를 먼저 조회하고, OpenPhish를 보조 평판 DB로 사용합니다.
-
-```powershell
+VIRUSTOTAL_API_KEY=<your-key>
+GOOGLE_SAFE_BROWSING_API_KEY=<your-key>
 OPENPHISH_FEED_URL=https://openphish.com/feed.txt
-VIRUSTOTAL_API_KEY=your_virustotal_api_key
-VIRUSTOTAL_SUBMIT_UNKNOWN=false
 ```
 
-`VIRUSTOTAL_SUBMIT_UNKNOWN=false`이면 VirusTotal에 기존 리포트가 있는 URL만 조회합니다. `true`로 바꾸면 기존 리포트가 없는 URL을 VirusTotal 분석에 제출합니다. 이 경우 입력 URL이 VirusTotal 서버로 전송되므로 개인정보가 포함된 URL에는 사용하지 마세요.
+## 테스트
 
-OpenPhish 피드는 공개적으로 관측된 피싱 URL과의 일치 여부를 확인합니다. 전체 악성 URL을 보장하지 않으므로, 로컬 휴리스틱 분석 결과와 함께 참고용으로 사용해야 합니다.
+```powershell
+npm.cmd test
+```
 
-## 구조
+분석 엔진, 판정 합성, 인증, 커뮤니티 신고, 스크린샷 안전성 등을 다루는 테스트가 `test/`에 있습니다.
 
-- `src/pages`: 홈, 분석 결과, 보안 교육, 분석 기록, 요금제 페이지
-- `src/components`: 공통 레이아웃, 로고, 히어로 비주얼, 점수 링, 상태 배지
-- `src/lib`: URL 위험도 분석 엔진과 분석 API 클라이언트
-- `src/data`: 화면에 표시되는 목업 데이터와 네비게이션 정의
-- `src/styles/global.css`: 디자인 토큰, 전체 레이아웃, 반응형 스타일
-- `server.mjs`: 정적 파일 제공, Vite 개발 미들웨어, VirusTotal/OpenPhish 평판 DB 연동 API
-- `screenshot-server.mjs`: Playwright 기반 스크린샷 캡처 전용 API
+## 배포
 
-## 다음 기능 연결 위치
+두 가지 배포 경로를 지원합니다.
 
-- URL 분석 요청: `src/pages/HomePage.jsx`, `src/pages/AnalysisPage.jsx`, `src/lib/linkRiskAnalyzer.js`, `server.mjs`
-- 분석 기록 저장/보고서 내보내기: `src/pages/AnalysisPage.jsx`, `src/pages/HistoryPage.jsx`, `src/lib/analysisHistory.js`
-- 요금제/결제 플로우: `src/pages/PricingPage.jsx`, `src/data/mockData.js`
-- 로그인: `src/components/AppShell.jsx`
+- **Render (Docker)** — `render.yaml` 블루프린트로 메인 웹앱과 스크린샷 캡처 서비스를 별도 컨테이너로 배포. 비밀 환경변수는 Render 대시보드에서 입력합니다.
+- **Cloudflare Pages** — `npm run deploy:cloudflare`로 Pages와 Functions, D1 마이그레이션을 배포합니다. 자세한 내용은 [CLOUDFLARE.md](CLOUDFLARE.md)를 참고하세요.
+
+스크린샷은 운영 환경에서 Cloudflare R2 또는 AWS S3에 저장할 수 있습니다 (`SCREENSHOT_STORAGE_DRIVER=s3`). 공개 URL이 없으면 24시간짜리 presigned URL을 반환합니다.
+
+## 프로젝트 구조
+
+```text
+src/
+  pages/       홈, 분석 결과, 보안 교육, 분석 기록, 요금제 등 화면
+  components/  공통 레이아웃, 점수 링, 상태 배지 등 UI 컴포넌트
+  lib/         URL 위험도 분석 엔진, 판정 합성, API 클라이언트
+  cloudflare/  Cloudflare Functions용 API 구현
+  server/      로컬 인증·신고 DB, 스크린샷 서비스, URL 안전 검사
+functions/     Cloudflare Pages Functions 엔드포인트
+migrations/    D1 데이터베이스 마이그레이션
+server.mjs     정적 파일 제공과 분석 API를 담당하는 Node 서버
+screenshot-server.mjs  Playwright 스크린샷 캡처 전용 서버
+test/          자동화 테스트
+```
+
+## 한계와 향후 계획
+
+- 평판 DB에 등록되지 않은 신규 피싱 사이트는 휴리스틱과 AI 판단에 의존하므로 오탐·미탐 가능성이 있습니다.
+- 브랜드 사칭 탐지 대상과 피싱 키워드는 목록 기반이라, 지속적인 갱신이 필요합니다.
+- 향후 브라우저 확장 형태로 확장해, 링크를 클릭하기 전에 자동으로 경고하는 방식을 검토하고 있습니다.
